@@ -19,6 +19,8 @@
     "@eslint/js": "^9.0.0",
     "@playwright/test": "^1.0.0",
     "@stylistic/eslint-plugin": "^2.0.0",
+    "@temporalio/activity": "^1.0.0",
+    "@temporalio/client": "^1.0.0",
     "@temporalio/testing": "^1.0.0",
     "@temporalio/worker": "^1.0.0",
     "@temporalio/workflow": "^1.0.0",

@@ -1,8 +1,8 @@
-import type { Client } from "@temporalio/client";
+import type { Client } from '@temporalio/client'
 
 export interface OutboxRecord {
   id: string;
-  eventType: "project_task.requested";
+  eventType: 'project_task.requested';
   organizationId: string;
   projectId: string;
   taskId: string;
@@ -16,12 +16,12 @@ export interface OutboxRepository {
 }
 
 export async function dispatchOutboxBatch(client: Client, repo: OutboxRepository, limit = 25) {
-  const records = await repo.claimBatch(limit);
+  const records = await repo.claimBatch(limit)
   for (const record of records) {
-    const workflowId = `project-task:${record.taskId}`;
+    const workflowId = `project-task:${record.taskId}`
     try {
-      await client.workflow.start("projectTaskWorkflow", {
-        taskQueue: process.env.TEMPORAL_TASK_QUEUE ?? "saas-foundry-agent-execution",
+      await client.workflow.start('projectTaskWorkflow', {
+        taskQueue: process.env.TEMPORAL_TASK_QUEUE ?? 'saas-foundry-agent-execution',
         workflowId,
         args: [{
           organizationId: record.organizationId,
@@ -29,16 +29,16 @@ export async function dispatchOutboxBatch(client: Client, repo: OutboxRepository
           taskId: record.taskId,
           requestedBy: record.requestedBy,
         }],
-      });
-      await repo.markPublished(record.id, workflowId);
+      })
+      await repo.markPublished(record.id, workflowId)
     } catch (error) {
-      const name = error instanceof Error ? error.name : "";
-      if (name.includes("WorkflowExecutionAlreadyStarted")) {
-        await repo.markPublished(record.id, workflowId);
+      const name = error instanceof Error ? error.name : ''
+      if (name.includes('WorkflowExecutionAlreadyStarted')) {
+        await repo.markPublished(record.id, workflowId)
       } else {
-        await repo.markRetryableFailure(record.id, "TEMPORAL_START_FAILED");
+        await repo.markRetryableFailure(record.id, 'TEMPORAL_START_FAILED')
       }
     }
   }
-  return { claimed: records.length };
+  return { claimed: records.length }
 }

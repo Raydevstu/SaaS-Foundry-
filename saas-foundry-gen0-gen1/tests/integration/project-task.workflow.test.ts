@@ -1,14 +1,35 @@
 import { describe, expect, it } from 'vitest'
 import { createRequire } from 'node:module'
+import { heartbeat, sleep as activitySleep } from '@temporalio/activity'
 import { TestWorkflowEnvironment } from '@temporalio/testing'
 import { Worker } from '@temporalio/worker'
-import { projectTaskWorkflow as projectTaskWorkflowRef } from '../../apps/orchestrator/src/workflows/project-task.workflow.js'
+import { WorkflowFailedError } from '@temporalio/client'
+import {
+  projectTaskWorkflow as projectTaskWorkflowRef,
+} from '../../apps/orchestrator/src/workflows/project-task.workflow.js'
 
 const require = createRequire(import.meta.url)
 const taskQueue = `saas-foundry-test-${process.pid}`
 const workflowsPath = require.resolve(
   '../../apps/orchestrator/dist/workflows/project-task.workflow.js',
 )
+
+const task = {
+  id: 'task-1', organizationId: 'org-1', projectId: 'project-1',
+  repositoryId: 'repo-1', repositoryFullName: 'example/repo',
+  baseRef: 'main', baseSha: 'a'.repeat(40), title: 'Add a safe profile form',
+  instruction: 'Implement a profile form with validation and tests.',
+  acceptanceCriteria: ['form renders', 'validation works'], checkProfile: 'default',
+}
+const workspace = {
+  workspaceId: 'ws-1', directory: '/tmp/ws', runtimeBaseUrl: 'http://127.0.0.1:4096',
+  imageDigest: 'sha256:test', baseSha: 'a'.repeat(40),
+}
+const checks = { passed: true, checkRunIds: ['check-1'], artifactIds: ['artifact-1'], failures: [] }
+const publication = {
+  commitSha: 'b'.repeat(40), branchName: 'sf/task/task-1-profile', pullRequestNumber: 1,
+  pullRequestUrl: 'https://github.com/example/repo/pull/1', artifactIds: ['manifest-1'],
+}
 
 describe('ProjectTaskWorkflow', () => {
   it('runs authorize -> workspace -> agent -> checks -> draft PR and returns completed', async () => {
@@ -22,17 +43,11 @@ describe('ProjectTaskWorkflow', () => {
         activities: {
           loadAndAuthorizeTask: async () => {
             calls.push('authorize')
-            return {
-              id: 'task-1', organizationId: 'org-1', projectId: 'project-1',
-              repositoryId: 'repo-1', repositoryFullName: 'example/repo',
-              baseRef: 'main', baseSha: 'a'.repeat(40), title: 'Add a safe profile form',
-              instruction: 'Implement a profile form with validation and tests.',
-              acceptanceCriteria: ['form renders', 'validation works'], checkProfile: 'default',
-            }
+            return task
           },
           provisionWorkspace: async () => {
             calls.push('workspace')
-            return { workspaceId: 'ws-1', directory: '/tmp/ws', runtimeBaseUrl: 'http://127.0.0.1:4096', imageDigest: 'sha256:test', baseSha: 'a'.repeat(40) }
+            return workspace
           },
           runCodingAgent: async () => {
             calls.push('agent')
@@ -40,11 +55,11 @@ describe('ProjectTaskWorkflow', () => {
           },
           runApprovedChecks: async () => {
             calls.push('checks')
-            return { passed: true, checkRunIds: ['check-1'], artifactIds: ['artifact-1'], failures: [] }
+            return checks
           },
           publishBranchAndCreateDraftPr: async () => {
             calls.push('publish')
-            return { commitSha: 'b'.repeat(40), branchName: 'sf/task/task-1-profile', pullRequestNumber: 1, pullRequestUrl: 'https://github.com/example/repo/pull/1', artifactIds: ['manifest-1'] }
+            return publication
           },
           updateTaskProjection: async () => undefined,
           collectFailureEvidence: async () => undefined,
@@ -66,41 +81,39 @@ describe('ProjectTaskWorkflow', () => {
     }
   })
 
-  it('cancels mid-run: status CANCELLED, projection cancelled, cleanup called', async () => {
+  it('cancels mid-run via cancelTask signal: CANCELLED + projection + cleanup', async () => {
     const env = await TestWorkflowEnvironment.createLocal()
     const calls: string[] = []
     let projectionCancelled = false
     try {
-      await Worker.create({
+      const worker = await Worker.create({
         connection: env.nativeConnection,
         taskQueue,
         workflowsPath,
         activities: {
           loadAndAuthorizeTask: async () => {
             calls.push('authorize')
-            return {
-              id: 'task-1', organizationId: 'org-1', projectId: 'project-1',
-              repositoryId: 'repo-1', repositoryFullName: 'example/repo',
-              baseRef: 'main', baseSha: 'a'.repeat(40), title: 'Add a safe profile form',
-              instruction: 'Implement a profile form with validation and tests.',
-              acceptanceCriteria: ['form renders', 'validation works'], checkProfile: 'default',
-            }
+            return task
           },
           provisionWorkspace: async () => {
             calls.push('workspace')
-            return { workspaceId: 'ws-1', directory: '/tmp/ws', runtimeBaseUrl: 'http://127.0.0.1:4096', imageDigest: 'sha256:test', baseSha: 'a'.repeat(40) }
+            return workspace
           },
+          // Blocking + cancellation-aware: heartbeats deliver cancellation; sleep rejects with CancelledFailure.
           runCodingAgent: async () => {
             calls.push('agent')
-            return { agentRunId: 'run-1', status: 'completed', branchName: 'sf/task/task-1-profile', changedFiles: ['src/profile.tsx'], summary: 'implemented' }
+            for (;;) {
+              heartbeat()
+              await activitySleep(200)
+            }
           },
           runApprovedChecks: async () => {
             calls.push('checks')
-            return { passed: true, checkRunIds: ['check-1'], artifactIds: ['artifact-1'], failures: [] }
+            return checks
           },
           publishBranchAndCreateDraftPr: async () => {
             calls.push('publish')
-            return { commitSha: 'b'.repeat(40), branchName: 'sf/task/task-1-profile', pullRequestNumber: 1, pullRequestUrl: 'https://github.com/example/repo/pull/1', artifactIds: ['manifest-1'] }
+            return publication
           },
           updateTaskProjection: async (input: { status: string }) => {
             if (input.status === 'cancelled') projectionCancelled = true
@@ -112,33 +125,32 @@ describe('ProjectTaskWorkflow', () => {
         },
       })
 
-      const handle = await env.client.workflow.start(projectTaskWorkflowRef, {
-        workflowId: 'project-task:test-cancel',
-        taskQueue,
-        args: [{ organizationId: 'org-1', projectId: 'project-1', taskId: 'task-1', requestedBy: 'user-1' }],
+      await worker.runUntil(async () => {
+        const handle = await env.client.workflow.start(projectTaskWorkflowRef, {
+          workflowId: 'project-task:test-cancel',
+          taskQueue,
+          args: [{ organizationId: 'org-1', projectId: 'project-1', taskId: 'task-1', requestedBy: 'user-1' }],
+        })
+
+        // Wait for the agent activity to start before signalling cancel.
+        const deadline = Date.now() + 15_000
+        while (!calls.includes('agent') && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        expect(calls).toContain('agent')
+
+        // Exercise the production cancel path: server cancellation propagates to
+        // the workflow's CancellationScope pipeline (B2).
+        await handle.cancel()
+
+        // Workflow must fail with WorkflowFailedError wrapping CancelledFailure.
+        await expect(handle.result()).rejects.toThrow(WorkflowFailedError)
+
+        const desc = await handle.describe()
+        expect(desc.status.name).toBe('CANCELLED')
+        expect(projectionCancelled).toBe(true)
+        expect(calls).toContain('cleanup')
       })
-
-      // Wait for workspace to be provisioned (workspaceId set for cleanup)
-      for (let i = 0; i < 100; i++) {
-        if (calls.includes('workspace')) break
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
-
-      // Cancel the workflow → CancellationError → nonCancellable cancelled-projection → cleanup
-      await handle.cancel()
-
-      // Wait for cancellation to complete (avoid hanging on handle.result())
-      let status = ''
-      for (let i = 0; i < 400; i++) {
-        const description = await handle.describe()
-        status = description.status.name
-        if (status === 'CANCELLED' || status === 'COMPLETED' || status === 'FAILED') break
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
-
-      expect(status).toBe('CANCELLED')
-      expect(projectionCancelled).toBe(true)
-      expect(calls).toContain('cleanup')
     } finally {
       await env.teardown()
     }

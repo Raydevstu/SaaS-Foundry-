@@ -1,5 +1,8 @@
+import { createRequire } from 'node:module'
 import { NativeConnection, Worker } from '@temporalio/worker'
 import * as activities from './activities.js'
+
+const require = createRequire(import.meta.url)
 
 async function main() {
   const address = process.env.TEMPORAL_ADDRESS ?? '127.0.0.1:7233'
