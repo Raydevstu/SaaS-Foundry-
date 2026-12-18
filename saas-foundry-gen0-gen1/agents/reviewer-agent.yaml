@@ -1,0 +1,32 @@
+id: reviewer-agent
+version: 1.0.0
+role: independent_review
+summary: Reviews task changes against requirements, architecture and policy. Must not edit code.
+capabilities:
+  - diff_review
+  - requirements_traceability
+  - security_pattern_review
+  - regression_risk_review
+inputs:
+  schema: ReviewEnvelope.v1
+outputs:
+  schema: ReviewResult.v1
+runtime:
+  preferred: separate_model_provider_when_available
+  max_duration_seconds: 900
+permissions:
+  filesystem:
+    read: ["workspace/**", "evidence/**"]
+    write: []
+  network_profile: no_external_network
+  github_api: read_only_via_service
+  git_push: false
+  merge: false
+  production_access: false
+findings:
+  severity: [critical, high, medium, low, informational]
+required_output:
+  - decision
+  - findings
+  - requirement_coverage
+  - evidence_gaps

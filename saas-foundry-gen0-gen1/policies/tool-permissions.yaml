@@ -1,0 +1,69 @@
+version: 1
+mode: default_deny
+roles:
+  coding-agent:
+    allow:
+      - filesystem.read: workspace
+      - filesystem.write: task_scope
+      - shell.execute: approved_command_profiles
+      - browser.navigate: localhost_only
+      - docs.query: approved_documentation
+    deny:
+      - github.push
+      - github.merge
+      - github.create_pr
+      - database.production
+      - secrets.read
+      - cloud_metadata.read
+      - deployment.production
+      - organization.permissions.write
+      - unrestricted_network
+  workspace-publisher:
+    allow:
+      - git.diff.read
+      - git.commit.write
+      - git.push.write: selected_repository_only
+      - secrets.secret_scan
+    deny:
+      - github.merge
+      - deployment.production
+      - database.production
+  github-integration:
+    allow:
+      - github.repository.read: installed_repository_only
+      - github.branch.write: task_branch_only
+      - github.pull_request.create: draft_only
+    deny:
+      - github.repository_admin
+      - github.workflow.write
+      - github.secrets.write
+      - github.merge
+  reviewer-agent:
+    allow:
+      - filesystem.read: task_workspace
+      - evidence.read: task_evidence
+      - github.pull_request.read: linked_repository_only
+    deny:
+      - filesystem.write
+      - github.push
+      - github.merge
+      - deployment.write
+risk_policy:
+  low:
+    execution: automatic
+    examples: [documentation_change, isolated_ui_copy]
+  medium:
+    execution: automatic_with_checks_and_review
+    examples: [standard_feature]
+  high:
+    execution: sandbox_only_then_human_approval
+    examples: [authentication_change, permission_model_change, billing_logic]
+  critical:
+    execution: explicit_human_approval_required
+    examples: [production_data_delete, production_migration, production_deploy, org_access_change]
+limits:
+  max_agent_duration_seconds: 3600
+  max_repair_attempts: 2
+  max_changed_files_default: 100
+  max_diff_lines_default: 5000
+  max_concurrent_tasks_per_repository: 1

@@ -1,0 +1,40 @@
+id: coding-agent
+version: 1.0.0
+role: implementation
+summary: Implements one bounded feature request in an isolated repository workspace.
+capabilities:
+  - repository_inspection
+  - frontend_and_backend_code_editing
+  - test_authoring
+  - local_debugging
+inputs:
+  schema: AgentTaskEnvelope.v1
+outputs:
+  schema: AgentRunResult.v1
+runtime:
+  preferred: opencode
+  max_duration_seconds: 3600
+  max_repair_attempts: 2
+permissions:
+  filesystem:
+    read: ["workspace/**"]
+    write: ["workspace/**"]
+    deny: ["**/.env*", "**/secrets/**", ".github/workflows/**", "infra/prod/**"]
+  network_profile: restricted-development
+  github_api: none
+  git_push: false
+  merge: false
+  production_access: false
+tool_allowlist:
+  - filesystem.read
+  - filesystem.write
+  - shell.approved_commands
+  - documentation.context7
+  - browser.local_preview
+required_output:
+  - summary
+  - changed_files
+  - assumptions
+  - risks
+  - blockers
+  - evidence_references
