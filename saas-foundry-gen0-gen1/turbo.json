@@ -1,0 +1,28 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "pipeline": {
+    "lint": {
+      "outputs": []
+    },
+    "typecheck": {
+      "dependsOn": ["lint"],
+      "outputs": []
+    },
+    "test:unit": {
+      "dependsOn": ["typecheck"],
+      "outputs": []
+    },
+    "test:integration": {
+      "dependsOn": ["test:unit"],
+      "outputs": []
+    },
+    "build": {
+      "dependsOn": ["typecheck"],
+      "outputs": ["dist/**", "apps/**/dist/**", "packages/**/dist/**"]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    }
+  }
+}
