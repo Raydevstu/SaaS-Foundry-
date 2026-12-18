@@ -1,16 +1,17 @@
 # SaaS Foundry — Worklog
 
 **Repository:** `https://github.com/Raydevstu/SaaS-Foundry-.git`
-**Active branch:** `f0/bootstrap`
+**Active branch:** `f1/tenant-isolation` (created from `main` @ `0d26187` after F0 PR #2 merged)
 **Last updated:** 2026-12-18
-**Current status:** F0 bootstrap **closed / verified**; F1 not started (delivered F1 spec not present in repo yet).
+**Current status:** F0 bootstrap **closed / verified and merged to `main`**; F1 tenant-isolation spec added to `IMPLEMENTATION-SPEC.md`; F1 implementation not started yet.
 
 ---
 
 ## 1. Current Snapshot
 
-- **HEAD:** `1be26db` — `F0-FIX-4: enforce CAS cancel_requested before server cancellation`
-- **Working tree:** clean
+- **HEAD:** `0d26187` — `F0: bootstrap SaaS Foundry platform foundation (#2)`
+- **Previous F0 branch:** `f0/bootstrap` deleted locally and remotely after PR #2 squash-merged.
+- **Working tree:** clean on `f1/tenant-isolation` (upstream `origin/f1/tenant-isolation`).
 - **CI:** GitHub Actions workflow `CI` — latest verified run on `1be26db` is **success**
   - F0 review baseline run: `50349194864` on `4a658a3` — **success**
   - F0-FIX-4 run: `50352735837` on `1be26db` — **success**
@@ -220,19 +221,24 @@ Fresh clone of `origin/f0/bootstrap` (temp directory, later removed):
    - `apps/api` is still a route skeleton; `TaskService.createTaskAndOutbox` and `TaskService.requestTaskCancellation` are interfaces only.
    - `requestTaskCancellation` contract requires atomic SQL CAS (active → `cancel_requested`) and organization scoping; this must be implemented when the persistence/repository layer is wired in F1.
    - Workflow/activity implementations (`apps/orchestrator/src/activities.ts`) still throw `NOT_IMPLEMENTED` for real bindings.
-2. **F1 spec is not in the repository.**
-   - The request mentions roles/grants migration `0002`, FORCE RLS, per-role policies, composite FKs, and the T1–T12 tenant-isolation suite, but those T1–T12 definitions / 0002 detail are not present in any inspected repo file.
-   - Do not invent them; start F1 once the delivered spec is added or pasted into the working session.
+2. **F1 spec now added to `IMPLEMENTATION-SPEC.md` (branch `f1/tenant-isolation`).**
+   - Contains normative F1 specification: roles/grants (`sf_migrator`, `sf_api`, `sf_worker`), `ENABLE` + `FORCE RLS` on all tenant tables, per-role policies with API membership enforcement, composite FKs and supporting indexes, migration/rollback requirements, T1–T12 test suite definitions, CI/Postgres harness requirements, and F1 definition of done.
+   - Also contains an observed gap audit (migration runner missing, CI coverage gaps, missing packages/apps, F0 persistence carry-over). F1 implementation is the next step.
 3. **Local Node version mismatch.**
    - Local Node `24.20.0` vs declared `>=26 <27`; validated locally with warnings only, while CI runs Node `26`.
 4. **Stale duplicate copy.**
    - `D:\SAAS DEV STACK\APP SAAS FOUNDRY\saas-foundry-gen0-gen1` is not part of the git repo and has older files (`eslint.config.mjs`, `migrate.js`, etc.); do not edit it as source of truth.
-5. **Unimplemented areas in F0 skeleton (expected):**
+5. **Unimplemented areas in F0/F1 skeleton (expected):**
    - No `apps/web`, `apps/workspace-manager`.
    - No `packages/database`, `packages/policy`, `packages/telemetry`, `packages/config`.
    - No auth middleware/OIDC wiring, no Fastify server bootstrap, no GitHub App webhook server runtime.
    - No actual agent execution / workspace provisioning / publisher.
-   - `db/migrations/0001_initial.sql` is present but no migration runner integration test / Postgres CI service yet.
+   - No concrete `TaskService` persistence/CAS implementation; Temporal activities still throw `NOT_IMPLEMENTED`.
+   - `db/migrations/0001_initial.sql` is present but no migration runner is declared/installed; no migration integration test / Postgres CI service yet.
+   - `node-pg-migrate` and `pg` are not direct dependencies (yet scripts reference `node-pg-migrate`); `0001_initial.sql` is not in the runner's migration format.
+   - CI only runs `build && typecheck && lint && test:unit`; Temporal integration, tenant-isolation suite, and E2E are not in CI. `ci.yml` push trigger still lists only the deleted `f0/bootstrap` branch.
+   - `apps/web`, browser pages, and Playwright E2E wiring are absent; `test:e2e` is not in any gate.
+   - `infra/compose.yaml` uses floating `temporalio/temporal:latest`.
 
 ---
 
@@ -244,21 +250,18 @@ Fresh clone of `origin/f0/bootstrap` (temp directory, later removed):
 - Security hygiene (`.gitignore`, secret history check).
 - Evidence: local gate + clean-clone gate + CI green.
 
-### F1 — Tenant Isolation Hardening — **NEXT / BLOCKED ON SPEC INPUT**
-Planned per review instruction (exact T1–T12 definitions pending confirmation):
-1. Add migration `db/migrations/0002_*.sql`:
-   - dedicated migration/application roles and grants,
-   - `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` on all org-owned tables,
-   - per-role policies (`api` runtime role, worker/internal role, migration role) with explicit organisation scoping,
-   - composite foreign keys to prevent cross-tenant references.
-2. Implement T1–T12 tenant-isolation integration suite against PostgreSQL:
-   - org A cannot read/write org B rows,
-   - setting `app.organization_id` only in transaction-local scope,
-   - role/privilege separation (runtime role cannot bypass RLS or own tables),
-   - composite FK cross-tenant rejection,
-   - migration up/down verification.
-3. Wire concrete tenant-scoped `TaskService.requestTaskCancellation` CAS logic in the API/repository layer (from F0 carry-over) and test it against Postgres.
-4. Add Postgres service to CI and run isolation suite.
+### F1 — Tenant Isolation Hardening — **SPEC ADDED; READY TO IMPLEMENT**
+Normative specification in `saas-foundry-gen0-gen1/IMPLEMENTATION-SPEC.md` § “F1 — Tenant isolation hardening”:
+1. Add `db/migrations/0002_tenant_isolation.sql`:
+   - roles/grants (`sf_migrator` owner, `sf_api`, `sf_worker`; least privilege; `PUBLIC` revoked),
+   - `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` on all tenant-owned tables (including `outbox_events`, `audit_logs`, `agent_definitions`),
+   - per-role policies (`sf_api` with membership check, `sf_worker` org scoping), SECURITY DEFINER hardening,
+   - composite foreign keys + supporting indexes; pre-check/cleanup of cross-tenant rows.
+2. Implement `tests/integration/tenant-isolation.test.ts` T1–T12 against real PostgreSQL 16:
+   - T1 context required/transaction-local, T2 cross-tenant reads, T3 cross-tenant writes, T4 membership enforcement, T5 FORCE RLS/role hygiene, T6 grant matrix, T7 per-role command separation, T8–T9 composite FK rejection, T10 outbox worker isolation + cancel CAS, T11 bootstrap/SECURITY DEFINER, T12 migration apply/down/up.
+3. Wire concrete tenant-scoped `TaskService.requestTaskCancellation` CAS logic in the API/repository layer and test it against Postgres (F0 carry-over).
+4. Install/pin migration runner + `pg`, add `test:tenant-isolation` script, update `.env.example` role DB URLs, add PostgreSQL 16 service to CI and fix CI trigger/coverage (run tenant-isolation + Temporal integration).
+5. Update docs `04-database.md` / `08-security-and-permissions.md` and verify all gates.
 
 ### F2 — Sprint A (G0 control plane) — Pending
 Follow `docs/10-build-runbook.md`:
@@ -298,7 +301,7 @@ Do not begin Generation 2 (Idea-to-Product factory, visual design studio, QA int
 - Never commit `.env` or secrets; `.gitignore` blocks `.env`/`.env.*` except `.env.example`.
 - Run mandatory checks from `saas-foundry-gen0-gen1/`:
   `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit`, `pnpm build`, `pnpm test:integration`.
-- CI is the merge gate: push to `f0/bootstrap` triggers `.github/workflows/ci.yml`.
+- CI is the merge gate: `pull_request` triggers `.github/workflows/ci.yml`; push trigger currently only lists `f0/bootstrap` and must be updated (F1) to cover `main`/feature branches.
 - Migration policy: append-only migrations; never edit a shared migration; runtime API role must not own tables or bypass RLS.
 - Keep server-side cancellation (`handle.cancel()`) as the only task cancel path; never reintroduce signal-only cancel.
 - Record evidence (commands + exit status + outputs) for any status claim.
@@ -308,3 +311,5 @@ Do not begin Generation 2 (Idea-to-Product factory, visual design studio, QA int
 ## 8. Change Log for This File
 
 - **2026-12-18:** Created `WORKLOG.md` with F0 implementation detail, verification evidence, F0 close checklist, pending items, and F1+ roadmap; committed and pushed to `origin/f0/bootstrap`.
+- **2026-12-18:** F0 PR #2 merged to `main` (`0d26187`); `f0/bootstrap` deleted locally/remotely; `f1/tenant-isolation` branch created from `main` and pushed. Updated WORKLOG with F1 spec reference, gap audit, and implementation-ready roadmap.
+- **2026-12-18:** Added normative F1 tenant-isolation specification to `saas-foundry-gen0-gen1/IMPLEMENTATION-SPEC.md` (roles/grants, FORCE RLS, per-role policies, composite FKs, T1–T12 suite, CI harness) and recorded observed missing deliverables.
