@@ -52,15 +52,13 @@ const {
 export async function projectTaskWorkflow(input: ProjectTaskInput): Promise<ProjectTaskProgress> {
   const progress: ProjectTaskProgress = { status: 'authorizing', currentStep: 'authorize' }
   let workspaceId: string | undefined
+  const pipeline = new CancellationScope()
 
   setHandler(getProgress, () => ({ ...progress }))
-  setHandler(cancelTask, () => {
-    // Cancellation is surfaced to CancellationScope as CancellationError
-    // when the workflow is cancelled. No flag needed here.
-  })
+  setHandler(cancelTask, () => pipeline.cancel())
 
   try {
-    return await CancellationScope.cancellable(async () => {
+    return await pipeline.run(async () => {
       await updateTaskProjection({ taskId: input.taskId, expectedStatus: 'queued', status: 'authorizing' })
       const task = await loadAndAuthorizeTask(input)
 
@@ -133,15 +131,15 @@ export async function projectTaskWorkflow(input: ProjectTaskInput): Promise<Proj
         failureCode: progress.failureCode,
       })
     } else {
-      progress.status = 'cancelled'
-      progress.currentStep = 'cancelled'
-      await updateTaskProjection({ taskId: input.taskId, expectedStatus: 'cancel_requested', status: 'cancelled' })
+      await CancellationScope.nonCancellable(async () => {
+        progress.status = 'cancelled'
+        progress.currentStep = 'cancelled'
+        await updateTaskProjection({ taskId: input.taskId, expectedStatus: 'cancel_requested', status: 'cancelled' })
+      })
     }
     throw error
   } finally {
     if (workspaceId) {
-      // Cleanup must run even during cancellation: nonCancellable scope
-      // prevents the cleanup activity from being interrupted.
       const wsId = workspaceId
       await CancellationScope.nonCancellable(async () => {
         await cleanupWorkspace({ workspaceId: wsId }).catch(() => undefined)

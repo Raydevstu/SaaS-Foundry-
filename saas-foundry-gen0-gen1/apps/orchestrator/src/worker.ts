@@ -1,8 +1,5 @@
-import { createRequire } from 'node:module'
 import { NativeConnection, Worker } from '@temporalio/worker'
 import * as activities from './activities.js'
-
-const createRequireFunc = createRequire(import.meta.url)
 
 async function main() {
   const address = process.env.TEMPORAL_ADDRESS ?? '127.0.0.1:7233'
@@ -13,7 +10,7 @@ async function main() {
     connection,
     namespace,
     taskQueue,
-    workflowsPath: createRequireFunc.resolve('./workflows/project-task.workflow.js'),
+    workflowsPath: require.resolve('./workflows/project-task.workflow.js'),
     activities,
   })
   await worker.run()

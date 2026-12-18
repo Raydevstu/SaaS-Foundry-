@@ -22,9 +22,7 @@
     "declarationMap": true,
     "sourceMap": true,
     "baseUrl": ".",
-    "paths": {
-      "@sf/contracts": ["packages/contracts/src/index.ts"]
-    },
+    "paths": {},
     "ignoreDeprecations": "6.0",
     "types": ["node"]
   },
