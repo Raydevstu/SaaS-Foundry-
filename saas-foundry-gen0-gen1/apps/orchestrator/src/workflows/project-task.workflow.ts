@@ -1,7 +1,6 @@
 import {
   CancellationScope,
   defineQuery,
-  defineSignal,
   isCancellation,
   proxyActivities,
   setHandler,
@@ -26,7 +25,6 @@ export interface ProjectTaskProgress {
 }
 
 export const getProgress = defineQuery<ProjectTaskProgress>('getProgress')
-export const cancelTask = defineSignal('cancelTask')
 
 const {
   loadAndAuthorizeTask,
@@ -52,10 +50,11 @@ const {
 export async function projectTaskWorkflow(input: ProjectTaskInput): Promise<ProjectTaskProgress> {
   const progress: ProjectTaskProgress = { status: 'authorizing', currentStep: 'authorize' }
   let workspaceId: string | undefined
+  // Cancellable child of the root workflow scope: server-side cancellation
+  // (handle.cancel()) propagates into this pipeline.
   const pipeline = new CancellationScope()
 
   setHandler(getProgress, () => ({ ...progress }))
-  setHandler(cancelTask, () => pipeline.cancel())
 
   try {
     return await pipeline.run(async () => {

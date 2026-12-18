@@ -38,8 +38,11 @@ export async function requestProjectTaskCancellation(workflowId: string) {
   // Request server-side cancellation. Temporal only records a workflow as
   // CANCELLED when it receives a cancellation request (this sets the SDK's
   // internal `cancelled` flag); an internal signal/scope cancel alone is
-  // recorded as FAILED. The root-scope cancellation propagates to the
-  // workflow's CancellationScope pipeline, which updates the projection and
-  // cleans up under nonCancellable before rethrowing CancelledFailure.
+  // recorded as FAILED. Callers must first compare-and-set the task
+  // projection from an active state to `cancel_requested` (API cancel route)
+  // because the workflow's cancelled branch projects `cancel_requested` to
+  // `cancelled`. Root-scope cancellation propagates to the workflow's
+  // CancellationScope pipeline, which updates the projection and cleans up
+  // under nonCancellable before rethrowing CancelledFailure.
   await handle.cancel()
 }

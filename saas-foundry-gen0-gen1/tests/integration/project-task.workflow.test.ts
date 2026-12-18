@@ -81,9 +81,11 @@ describe('ProjectTaskWorkflow', () => {
     }
   })
 
-  it('cancels mid-run via cancelTask signal: CANCELLED + projection + cleanup', async () => {
+  it('cancels mid-run via server cancellation: CANCELLED + projection + cleanup', async () => {
     const env = await TestWorkflowEnvironment.createLocal()
     const calls: string[] = []
+    let taskStatus = 'queued'
+    const projections: Array<{ expectedStatus: string | string[]; status: string }> = []
     let projectionCancelled = false
     try {
       const worker = await Worker.create({
@@ -115,7 +117,13 @@ describe('ProjectTaskWorkflow', () => {
             calls.push('publish')
             return publication
           },
-          updateTaskProjection: async (input: { status: string }) => {
+          updateTaskProjection: async (input: { expectedStatus: string | string[]; status: string }) => {
+            const expected = Array.isArray(input.expectedStatus) ? input.expectedStatus : [input.expectedStatus]
+            if (!expected.includes(taskStatus)) {
+              throw new Error(`PROJECTION_CAS_FAILED:${taskStatus}->${input.status}`)
+            }
+            taskStatus = input.status
+            projections.push({ expectedStatus: input.expectedStatus, status: input.status })
             if (input.status === 'cancelled') projectionCancelled = true
           },
           collectFailureEvidence: async () => undefined,
@@ -132,15 +140,17 @@ describe('ProjectTaskWorkflow', () => {
           args: [{ organizationId: 'org-1', projectId: 'project-1', taskId: 'task-1', requestedBy: 'user-1' }],
         })
 
-        // Wait for the agent activity to start before signalling cancel.
+        // Wait for the agent activity to start before requesting cancellation.
         const deadline = Date.now() + 15_000
         while (!calls.includes('agent') && Date.now() < deadline) {
           await new Promise((resolve) => setTimeout(resolve, 50))
         }
         expect(calls).toContain('agent')
 
-        // Exercise the production cancel path: server cancellation propagates to
-        // the workflow's CancellationScope pipeline (B2).
+        // API cancel path: CAS the task projection to cancel_requested before
+        // requesting server-side cancellation.
+        expect(taskStatus).toBe('running')
+        taskStatus = 'cancel_requested'
         await handle.cancel()
 
         // Workflow must fail with WorkflowFailedError wrapping CancelledFailure.
@@ -148,6 +158,7 @@ describe('ProjectTaskWorkflow', () => {
 
         const desc = await handle.describe()
         expect(desc.status.name).toBe('CANCELLED')
+        expect(projections.at(-1)).toEqual({ expectedStatus: 'cancel_requested', status: 'cancelled' })
         expect(projectionCancelled).toBe(true)
         expect(calls).toContain('cleanup')
       })
