@@ -36,6 +36,13 @@ A run stores runtime name, runtime version, model/provider, session identifier, 
 - UI can request actions, never directly change task status.
 - Agents can emit suggestions and tool events, never set their own terminal status or release gate result.
 
+### Cancellation request (authoritative path)
+
+- Cancellation is a two-step operation owned by the API: first compare-and-set the task projection from an active state to `cancel_requested`, then request Temporal server-side cancellation with `WorkflowHandle.cancel()` (Temporal `RequestCancelWorkflowExecution`).
+- Do not cancel through a workflow signal or an internal `CancellationScope.cancel()` alone. Temporal records a workflow execution as `CANCELLED` only when it receives the server cancellation request (which sets the SDK's internal cancelled flag); a signal-driven child-scope cancellation throws `CancelledFailure` but closes as `FAILED`.
+- Server cancellation propagates into the workflow's cancellable pipeline scope. The cancelled branch runs its `cancel_requested -> cancelled` projection and workspace cleanup inside `CancellationScope.nonCancellable`, then rethrows the cancellation so Temporal records `CANCELLED`.
+- The cancelled branch's projection requires the task to already be in `cancel_requested`; if the API CAS did not succeed, cancellation must not be requested and the API returns `409`.
+
 ## 4. Idempotency keys
 
 | Operation | Key |

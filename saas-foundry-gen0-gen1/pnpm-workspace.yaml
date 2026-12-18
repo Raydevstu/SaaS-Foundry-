@@ -1,3 +1,12 @@
 packages:
   - "apps/*"
   - "packages/*"
+allowBuilds:
+  '@swc/core': true
+  esbuild: true
+  protobufjs: true
+minimumReleaseAgeExclude:
+  - typebox@1.4.10
+  - '@opencode/client@2.6.3'
+  - '@opencode/protocol@2.6.3'
+  - '@opencode/schema@2.6.3'
