@@ -23,7 +23,6 @@
     "sourceMap": true,
     "baseUrl": ".",
     "paths": {
-      "@opencode/client": ["types/@opencode/client/index.d.ts"],
       "@sf/contracts": ["packages/contracts/src/index.ts"]
     },
     "ignoreDeprecations": "6.0",

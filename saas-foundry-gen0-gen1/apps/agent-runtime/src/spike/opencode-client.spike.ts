@@ -9,11 +9,11 @@ const client = OpenCode.make({
   headers: { authorization: 'Bearer x' },
 })
 
-export async function spike(_signal: AbortSignal) {
+export async function spike(signal: AbortSignal) {
   const session = await client.session.create({
     location: { directory: 'C:/tmp/ws' },
   })
-  const res = await client.session.prompt({ sessionID: session.id, text: 'ping' })
+  const res = await client.session.prompt({ sessionID: session.id, text: 'ping' }, { signal })
   for await (const ev of client.event.subscribe({})) {
     void ev
     break

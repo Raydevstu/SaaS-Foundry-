@@ -44,3 +44,50 @@ OpenCode's network client documentation describes event subscriptions as live-on
 ## 5. Adapter starter
 
 See `apps/agent-runtime/src/opencode.adapter.ts`. It deliberately abstracts event payload parsing because event discriminants can evolve with the pinned OpenCode API version. Add contract tests against the exact OpenCode version deployed in the workspace image.
+
+## 6. Verified client signatures (@opencode/client@2.6.3)
+
+The following signatures were verified against the installed `node_modules/@opencode/client/dist/promise/client.d.ts`:
+
+```ts
+// Client creation
+declare function make(options: ClientOptions): OpenCodeClient
+interface ClientOptions {
+  readonly baseUrl: string
+  readonly fetch?: typeof globalThis.fetch
+  readonly headers?: RequestInit["headers"]
+}
+
+// Session API (input and requestOptions are separate arguments)
+session.create(input?: SessionCreateInput, requestOptions?: RequestOptions): Promise<SessionInfo>
+session.prompt(input: SessionPromptInput, requestOptions?: RequestOptions): Promise<SessionInboxUser>
+interface SessionCreateInput {
+  readonly location?: { readonly directory: string } | null | undefined
+  // ... other optional fields (id, parentID, title, agent, model, metadata, permissions)
+}
+interface SessionPromptInput {
+  readonly sessionID: string
+  readonly text: string
+  // ... other optional fields (id, files, ...)
+}
+interface RequestOptions {
+  readonly signal?: AbortSignal
+  readonly headers?: RequestInit["headers"]
+  readonly onActivity?: () => void
+}
+
+// Event subscription (single options argument)
+event.subscribe<Type>(options?: SubscribeOptions<Type> | undefined): AsyncIterable<...>
+interface SubscribeOptions<Type extends string = string> {
+  readonly types?: ReadonlyArray<Type>
+  readonly signal?: AbortSignal
+  readonly onActivity?: () => void
+}
+```
+
+**Key usage rules:**
+1. `session.prompt(input, { signal })` — `signal` is passed as the **second** argument (`RequestOptions`), not inside the input object.
+2. `event.subscribe({ signal })` — takes a single options argument; `signal` goes inside `SubscribeOptions`.
+3. `OpenCode.make({ baseUrl, headers })` — `baseUrl` is required; `headers` is optional.
+
+The spike at `apps/agent-runtime/src/spike/opencode-client.spike.ts` typechecks against these real signatures. If the installed version changes, re-verify against `node_modules/@opencode/client/dist/promise/client.d.ts` and update this doc — never loosen types or remove assertions to force a green typecheck.

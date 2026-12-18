@@ -1,0 +1,22 @@
+{
+  "$schema": "https://docs.renovatejson.com/renovate-schema.json",
+  "extends": ["config:base"],
+  "packageRules": [
+    {
+      "matchPackageNames": ["typescript", "vitest", "turbo", "@playwright/test", "@temporalio/*"],
+      "groupName": "core-dev-deps",
+      "automerge": false
+    },
+    {
+      "matchPackagePatterns": ["^@eslint/.*", "^@stylistic/.*"],
+      "groupName": "eslint-deps",
+      "automerge": false
+    }
+  ],
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 0,
+  "timezone": "UTC",
+  "labels": ["dependencies"],
+  "automerge": false,
+  "platform": "github"
+}

@@ -10,11 +10,17 @@
   },
   "files": ["dist"],
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },
   "dependencies": {
-    "@sf/contracts": "workspace:*"
+    "@sf/contracts": "workspace:*",
+    "fastify": "^5.0.0",
+    "pg": "^8.0.0",
+    "drizzle-orm": "^0.40.0",
+    "@fastify/type-provider-typebox": "^6.3.1",
+    "ajv-formats": "^3.0.1",
+    "typebox": "^1.4.10"
   }
 }

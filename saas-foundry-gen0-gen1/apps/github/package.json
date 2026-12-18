@@ -10,11 +10,13 @@
   },
   "files": ["dist"],
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },
   "dependencies": {
-    "@sf/contracts": "workspace:*"
+    "@sf/contracts": "workspace:*",
+    "@octokit/auth-app": "^6.0.0",
+    "@octokit/core": "^6.0.0"
   }
 }

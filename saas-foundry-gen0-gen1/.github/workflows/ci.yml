@@ -1,0 +1,21 @@
+name: CI
+on:
+  push:
+    branches: [f0/bootstrap]
+  pull_request: {}
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: saas-foundry-gen0-gen1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: saas-foundry-gen0-gen1/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build && pnpm typecheck && pnpm lint && pnpm test:unit
